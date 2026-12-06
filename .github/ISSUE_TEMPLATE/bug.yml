@@ -1,0 +1,64 @@
+name: Bug 报告
+description: 报告一个可复现的问题
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请**不要贴 API Key**。Windows 用户请尽量填写系统版本与拦截提示。
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: InkFlow 版本
+      description: 压缩包文件名或 `inkflow --version`
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: 模型服务商
+      options:
+        - DeepSeek 官方
+        - OpenCode Zen
+        - Kimi / 月之暗面
+        - 智谱 GLM
+        - 阿里通义
+        - 本地 Ollama
+        - 其他 / 自定义
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 双击 inkflow.exe
+        2. 打开设置，填 ...
+        3. 点击 生成设定
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 报错信息、终端输出、浏览器 Console（前 20 行即可）
+    validations:
+      required: true

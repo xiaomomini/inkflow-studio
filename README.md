@@ -1,6 +1,18 @@
 # InkFlow Studio
 
+[![CI](https://github.com/xiaomomini/inkflow-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/xiaomomini/inkflow-studio/actions/workflows/ci.yml)
+
 从选题到发布的本地生产线。**单个二进制，无运行时依赖**（不需要 Python / Node / Docker）。
+
+> **需要你帮忙：Windows 实机测试。** 我没有 Windows 机器，跨平台构建能过 CI，但真实启动、SmartScreen、杀软拦截只能靠有机器的人。跑一次，在 [Issue #1](https://github.com/xiaomomini/inkflow-studio/issues/1) 回三行结果就够。
+
+## 下载
+
+[Releases](https://github.com/xiaomomini/inkflow-studio/releases) 提供 Windows / macOS(arm64) / Linux 版本。
+
+## 它做什么
+
+选题 → 设定 → 大纲 → 写章 → 发布。本地 Web 界面，数据存 SQLite，模型 Key 只存在本机（BYOK）。
 
 ## 构建
 
