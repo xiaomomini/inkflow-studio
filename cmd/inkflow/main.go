@@ -25,6 +25,9 @@ import (
 	"github.com/xiaomomini/inkflow-studio/internal/write"
 )
 
+// version is injected at build time via -ldflags "-X main.version=...".
+var version = "dev"
+
 type board struct {
 	Name string `json:"name"`
 	Algo any    `json:"algo"`
@@ -44,11 +47,19 @@ type snapshotFile struct {
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		usage()
-		os.Exit(1)
+	if len(os.Args) >= 2 {
+		switch os.Args[1] {
+		case "--version", "-v", "version":
+			fmt.Println("inkflow", version)
+			return
+		}
 	}
-	cmd := os.Args[1]
+	args := os.Args
+	if len(args) < 2 {
+		// Double-clicking the binary must start the app, not print usage and exit.
+		args = []string{args[0], "serve"}
+	}
+	cmd := args[1]
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	source := fs.String("source", defaultSource(), "path to fanqie api data dir")
 	top := fs.Int("top", 10, "how many rows")
@@ -59,7 +70,7 @@ func main() {
 	force := fs.Bool("force", false, "overwrite chapters that already have content")
 	port := fs.Int("port", 8420, "local web server port")
 	noOpen := fs.Bool("no-open", false, "do not open browser automatically")
-	_ = fs.Parse(os.Args[2:])
+	_ = fs.Parse(args[2:])
 
 	db, err := store.Open()
 	if err != nil {
