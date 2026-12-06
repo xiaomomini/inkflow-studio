@@ -17,7 +17,8 @@ type Config struct {
 // Default returns the built-in configuration used when a field is missing.
 func Default() Config {
 	return Config{
-		BaseURL: "http://127.0.0.1:8901/v1",
+		BaseURL: "https://opencode.ai/zen/go/v1",
+		APIKey:  "",
 		Model:   "deepseek-v4.1-flash",
 	}
 }
@@ -26,6 +27,50 @@ func Default() Config {
 func Path() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".inkflow", "config.json")
+}
+
+// Exists reports whether a saved config file is present.
+func Exists() bool {
+	_, err := os.Stat(Path())
+	return err == nil
+}
+
+// Save writes cfg to ~/.inkflow/config.json, creating the directory with
+// mode 0700 and the file with mode 0600.
+func Save(cfg Config) error {
+	dir := filepath.Dir(Path())
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+
+	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, Path()); err != nil {
+		return err
+	}
+	return os.Chmod(dir, 0700)
 }
 
 // Load reads ~/.inkflow/config.json and applies environment overrides.

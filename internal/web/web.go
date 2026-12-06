@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/xiaomomini/inkflow-studio/internal/config"
+	"github.com/xiaomomini/inkflow-studio/internal/llm"
 	"github.com/xiaomomini/inkflow-studio/internal/outline"
 	"github.com/xiaomomini/inkflow-studio/internal/setting"
 	"github.com/xiaomomini/inkflow-studio/internal/store"
@@ -70,6 +73,12 @@ type Job struct {
 	Result  any    `json:"result"`
 }
 
+type configView struct {
+	BaseURL string `json:"base_url"`
+	Model   string `json:"model"`
+	HasKey  bool   `json:"has_key"`
+}
+
 type Handler struct {
 	db   *store.DB
 	mux  *http.ServeMux
@@ -88,6 +97,10 @@ func NewHandler(db *store.DB, cfg config.Config) *Handler {
 	h.mux.HandleFunc("POST /api/books/{id}/write", h.startWrite)
 	h.mux.HandleFunc("GET /api/books/{id}/chapters/{seq}", h.getChapter)
 	h.mux.HandleFunc("GET /api/jobs/{id}", h.getJob)
+	h.mux.HandleFunc("GET /api/config", h.getConfig)
+	h.mux.HandleFunc("POST /api/config", h.saveConfig)
+	h.mux.HandleFunc("POST /api/config/test", h.testConfig)
+	h.mux.HandleFunc("POST /api/config/models", h.listModels)
 	h.mux.HandleFunc("GET /style.css", func(w http.ResponseWriter, r *http.Request) {
 		serveAsset(w, "style.css", "text/css; charset=utf-8")
 	})
@@ -411,6 +424,213 @@ func (h *Handler) getJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, j)
 }
 
+func (h *Handler) getConfig(w http.ResponseWriter, r *http.Request) {
+	cfg, err := config.Load()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, configView{
+		BaseURL: cfg.BaseURL,
+		Model:   cfg.Model,
+		HasKey:  cfg.APIKey != "",
+	})
+}
+
+func (h *Handler) saveConfig(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		BaseURL string `json:"base_url"`
+		Model   string `json:"model"`
+		APIKey  string `json:"api_key"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	in.BaseURL = strings.TrimSpace(in.BaseURL)
+	in.Model = strings.TrimSpace(in.Model)
+	in.APIKey = strings.TrimSpace(in.APIKey)
+	if !strings.HasPrefix(in.BaseURL, "http://") && !strings.HasPrefix(in.BaseURL, "https://") {
+		writeError(w, http.StatusBadRequest, errors.New("base_url 必须以 http:// 或 https:// 开头"))
+		return
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	cfg.BaseURL = in.BaseURL
+	if in.Model != "" {
+		cfg.Model = in.Model
+	}
+	if in.APIKey != "" {
+		cfg.APIKey = in.APIKey
+	}
+	if err := config.Save(cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (h *Handler) testConfig(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		BaseURL string `json:"base_url"`
+		Model   string `json:"model"`
+		APIKey  string `json:"api_key"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err := dec.Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": fmt.Sprintf("请求体无效: %v", err)})
+		return
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+
+	in.BaseURL = strings.TrimSpace(in.BaseURL)
+	in.Model = strings.TrimSpace(in.Model)
+	in.APIKey = strings.TrimSpace(in.APIKey)
+	if in.BaseURL != "" {
+		cfg.BaseURL = in.BaseURL
+	}
+	if in.Model != "" {
+		cfg.Model = in.Model
+	}
+	if in.APIKey != "" {
+		cfg.APIKey = in.APIKey
+	}
+	if cfg.APIKey == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "未配置 API Key"})
+		return
+	}
+	if !strings.HasPrefix(cfg.BaseURL, "http://") && !strings.HasPrefix(cfg.BaseURL, "https://") {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "base_url 必须以 http:// 或 https:// 开头"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	_, err = llm.Chat(ctx, cfg, "", "ping", 8)
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error(), "latency_ms": latency})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "latency_ms": latency})
+}
+
+type modelInfo struct {
+	ID      string `json:"id"`
+	OwnedBy string `json:"owned_by"`
+}
+
+func firstRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		BaseURL string `json:"base_url"`
+		APIKey  string `json:"api_key"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err := dec.Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": fmt.Sprintf("请求体无效: %v", err)})
+		return
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	in.BaseURL = strings.TrimSpace(in.BaseURL)
+	in.APIKey = strings.TrimSpace(in.APIKey)
+	if in.BaseURL != "" {
+		cfg.BaseURL = in.BaseURL
+	}
+	if in.APIKey != "" {
+		cfg.APIKey = in.APIKey
+	}
+	if !strings.HasPrefix(cfg.BaseURL, "http://") && !strings.HasPrefix(cfg.BaseURL, "https://") {
+		writeError(w, http.StatusBadRequest, errors.New("base_url 必须以 http:// 或 https:// 开头"))
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		strings.TrimRight(cfg.BaseURL, "/")+"/models", nil)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": false, "error": fmt.Sprintf("上游返回 %d: %s", resp.StatusCode, firstRunes(string(body), 200)),
+		})
+		return
+	}
+
+	text := strings.TrimSpace(string(body))
+	var entries []modelInfo
+	if strings.HasPrefix(text, "[") {
+		err = json.Unmarshal([]byte(text), &entries)
+	} else {
+		var wrapped struct {
+			Data []modelInfo `json:"data"`
+		}
+		if err = json.Unmarshal([]byte(text), &wrapped); err == nil {
+			entries = wrapped.Data
+		}
+	}
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": false, "error": fmt.Sprintf("解析模型列表失败: %v", firstRunes(err.Error(), 200)),
+		})
+		return
+	}
+
+	seen := make(map[string]bool, len(entries))
+	models := make([]modelInfo, 0, len(entries))
+	for _, m := range entries {
+		m.ID = strings.TrimSpace(m.ID)
+		if m.ID == "" || seen[m.ID] {
+			continue
+		}
+		seen[m.ID] = true
+		models = append(models, m)
+	}
+	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "models": models})
+}
+
 type queuedJob struct {
 	job *Job
 	run func(context.Context, *store.DB, config.Config) (any, error)
@@ -432,6 +652,15 @@ func newJobManager(db *store.DB, cfg config.Config) *jobManager {
 	m.cond = sync.NewCond(&m.mu)
 	go m.worker()
 	return m
+}
+
+// jobConfig reloads the on-disk settings for every job. Before the first
+// save, the config the server started with remains in effect.
+func jobConfig(startup config.Config) (config.Config, error) {
+	if !config.Exists() {
+		return startup, nil
+	}
+	return config.Load()
 }
 
 func (m *jobManager) submit(run func(context.Context, *store.DB, config.Config) (any, error)) string {
@@ -465,7 +694,16 @@ func (m *jobManager) worker() {
 		m.queue = m.queue[1:]
 		m.mu.Unlock()
 
-		result, err := q.run(context.Background(), m.db, m.cfg)
+		cfg, err := jobConfig(m.cfg)
+		if err != nil {
+			m.mu.Lock()
+			q.job.State = "error"
+			q.job.Message = err.Error()
+			m.mu.Unlock()
+			continue
+		}
+
+		result, err := q.run(context.Background(), m.db, cfg)
 
 		m.mu.Lock()
 		if err != nil {

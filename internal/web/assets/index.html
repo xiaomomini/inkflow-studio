@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<div id="config-banner" class="config-banner hidden">未配置模型 API Key，点右上角设置</div>
+<button id="btn-settings" type="button" class="settings-btn">设置</button>
 <div class="app">
   <aside class="sidebar">
     <div class="brand">InkFlow <span>Studio</span></div>
@@ -70,6 +72,46 @@
     </div>
   </main>
 </div>
+<div id="settings-modal" class="modal-overlay hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <h2 id="settings-title">模型设置</h2>
+    <label class="field">服务商
+      <select id="cfg-provider">
+        <option value="">自定义</option>
+        <option value="https://api.deepseek.com/v1">DeepSeek 官方</option>
+        <option value="https://api.openai.com/v1">OpenAI</option>
+        <option value="https://api.moonshot.cn/v1">月之暗面 Kimi</option>
+        <option value="https://open.bigmodel.cn/api/paas/v4">智谱 GLM</option>
+        <option value="https://dashscope.aliyuncs.com/compatible-mode/v1">阿里通义</option>
+        <option value="http://127.0.0.1:11434/v1">本地 Ollama</option>
+        <option value="https://opencode.ai/zen/go/v1">OpenCode Zen</option>
+      </select>
+    </label>
+    <label class="field">Base URL
+      <input id="cfg-base-url" type="text" placeholder="https://opencode.ai/zen/go/v1" autocomplete="off">
+    </label>
+    <label class="field">模型名
+      <div class="field-row">
+        <input id="cfg-model" type="text" placeholder="deepseek-v4.1-flash" autocomplete="off">
+        <button id="btn-fetch-models" type="button">获取模型</button>
+      </div>
+      <select id="cfg-model-select" class="hidden">
+        <option value="">选择模型…</option>
+      </select>
+      <span class="hint">拉不到列表时手动填写</span>
+    </label>
+    <label class="field">API Key
+      <input id="cfg-api-key" type="password" autocomplete="new-password" placeholder="">
+    </label>
+    <p id="cfg-msg" class="msg"></p>
+    <div class="modal-actions">
+      <button id="btn-test-config" type="button">测试连接</button>
+      <button id="btn-cancel-config" type="button">取消</button>
+      <button id="btn-save-config" type="button">保存</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
 <script src="/app.js"></script>
 </body>
 </html>

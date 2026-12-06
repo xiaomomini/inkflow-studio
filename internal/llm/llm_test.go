@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -30,6 +31,31 @@ func TestChatParsesContent(t *testing.T) {
 	}
 	if got != "【世界观】测试内容" {
 		t.Fatalf("content = %q", got)
+	}
+}
+
+func TestChatSetsSessionHeader(t *testing.T) {
+	sessionRe := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sid := r.Header.Get("x-opencode-session")
+		if !sessionRe.MatchString(sid) {
+			t.Errorf("x-opencode-session = %q, want UUID", sid)
+		}
+		seen = append(seen, sid)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+
+	cfg := config.Config{BaseURL: srv.URL, Model: "test-model"}
+	for i := 0; i < 2; i++ {
+		if _, err := Chat(context.Background(), cfg, "system", "user", 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(seen) != 2 || seen[0] == seen[1] {
+		t.Fatalf("session ids = %v, want two distinct ids", seen)
 	}
 }
 

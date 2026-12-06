@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,7 +17,19 @@ import (
 
 func testHandler(t *testing.T, cfg config.Config) *Handler {
 	t.Helper()
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("INKFLOW_DB", filepath.Join(t.TempDir(), "inkflow.db"))
+	for _, key := range []string{"INKFLOW_BASE_URL", "INKFLOW_API_KEY", "INKFLOW_MODEL"} {
+		old, ok := os.LookupEnv(key)
+		os.Unsetenv(key)
+		t.Cleanup(func() {
+			if ok {
+				os.Setenv(key, old)
+			} else {
+				os.Unsetenv(key)
+			}
+		})
+	}
 	db, err := store.Open()
 	if err != nil {
 		t.Fatal(err)

@@ -9,6 +9,7 @@ const COMPLETED = {
 
 let currentId = null;
 let busy = false;
+let hasKey = false;
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -46,9 +47,80 @@ function setJobStatus(kind, text) {
   box.textContent = text || '';
 }
 
+const ACTION_BUTTONS = ['btn-setting', 'btn-outline', 'btn-write'];
+
+function syncActionButtons() {
+  ACTION_BUTTONS.forEach((id) => { $(id).disabled = busy || !hasKey; });
+}
+
 function setBusy(value) {
   busy = value;
-  ['btn-setting', 'btn-outline', 'btn-write'].forEach((id) => { $(id).disabled = value; });
+  syncActionButtons();
+}
+
+function showToast(text) {
+  const box = $('toast');
+  box.textContent = text;
+  box.classList.remove('hidden');
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => box.classList.add('hidden'), 3000);
+}
+
+function applyConfigGate() {
+  $('config-banner').classList.toggle('hidden', hasKey);
+  $('cfg-api-key').placeholder = hasKey ? '已保存，留空不修改' : '请输入 API Key';
+  syncActionButtons();
+}
+
+function syncProvider() {
+  const url = $('cfg-base-url').value.trim().replace(/\/+$/, '');
+  const sel = $('cfg-provider');
+  let match = '';
+  Array.from(sel.options).forEach((opt) => {
+    if (opt.value && opt.value.replace(/\/+$/, '') === url) match = opt.value;
+  });
+  sel.value = match;
+}
+
+function resetModelSelect() {
+  const sel = $('cfg-model-select');
+  sel.replaceChildren();
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = '选择模型…';
+  sel.appendChild(placeholder);
+  sel.classList.add('hidden');
+}
+
+async function loadConfig() {
+  const cfg = await api('/api/config');
+  $('cfg-base-url').value = cfg.base_url || '';
+  $('cfg-model').value = cfg.model || '';
+  syncProvider();
+  resetModelSelect();
+  hasKey = !!cfg.has_key;
+  applyConfigGate();
+  return cfg;
+}
+
+async function openSettings() {
+  const msg = $('cfg-msg');
+  msg.className = 'msg';
+  msg.textContent = '';
+  try {
+    await loadConfig();
+  } catch (e) {
+    msg.textContent = e.message;
+  }
+  $('cfg-api-key').value = '';
+  $('config-banner').classList.add('hidden');
+  $('settings-modal').classList.remove('hidden');
+  $('cfg-base-url').focus();
+}
+
+function closeSettings() {
+  $('settings-modal').classList.add('hidden');
+  applyConfigGate();
 }
 
 function renderBooks(books) {
@@ -242,6 +314,111 @@ $('btn-write').addEventListener('click', () => runJob(`/api/books/${currentId}/w
   chapters: Number($('write-chapters').value)
 }));
 
+$('btn-settings').addEventListener('click', openSettings);
+$('btn-cancel-config').addEventListener('click', closeSettings);
+$('settings-modal').addEventListener('click', (e) => {
+  if (e.target === $('settings-modal')) closeSettings();
+});
+
+$('cfg-provider').addEventListener('change', (e) => {
+  $('cfg-base-url').value = e.target.value;
+  resetModelSelect();
+});
+
+$('cfg-base-url').addEventListener('input', () => {
+  syncProvider();
+  resetModelSelect();
+});
+
+$('cfg-model-select').addEventListener('change', (e) => {
+  if (e.target.value) $('cfg-model').value = e.target.value;
+});
+
+$('btn-fetch-models').addEventListener('click', async () => {
+  const msg = $('cfg-msg');
+  const btn = $('btn-fetch-models');
+  msg.className = 'msg';
+  msg.textContent = '正在获取模型列表…';
+  btn.disabled = true;
+  btn.textContent = '获取中…';
+  try {
+    const out = await post('/api/config/models', {
+      base_url: $('cfg-base-url').value.trim(),
+      api_key: $('cfg-api-key').value.trim()
+    });
+    const models = out.models || [];
+    const sel = $('cfg-model-select');
+    resetModelSelect();
+    models.forEach((m) => {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = m.id;
+      sel.appendChild(opt);
+    });
+    sel.classList.remove('hidden');
+    if (models.length) {
+      msg.className = 'msg ok';
+      msg.textContent = `已获取 ${models.length} 个模型，请选择`;
+    } else {
+      msg.textContent = '未获取到模型，请手动填写';
+    }
+  } catch (e) {
+    resetModelSelect();
+    msg.textContent = `获取模型失败：${e.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '获取模型';
+  }
+});
+
+$('btn-test-config').addEventListener('click', async () => {
+  const msg = $('cfg-msg');
+  msg.className = 'msg';
+  msg.textContent = '正在测试连接…';
+  const btn = $('btn-test-config');
+  btn.disabled = true;
+  try {
+    const out = await post('/api/config/test', {
+      base_url: $('cfg-base-url').value.trim(),
+      model: $('cfg-model').value.trim(),
+      api_key: $('cfg-api-key').value.trim()
+    });
+    if (out.ok) {
+      msg.className = 'msg ok';
+      msg.textContent = `连接成功，${out.latency_ms} ms（记得点保存）`;
+    } else {
+      msg.textContent = `连接失败：${out.error || '未知错误'}`;
+    }
+  } catch (e) {
+    msg.textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('btn-save-config').addEventListener('click', async () => {
+  const msg = $('cfg-msg');
+  msg.className = 'msg';
+  msg.textContent = '';
+  const btn = $('btn-save-config');
+  btn.disabled = true;
+  try {
+    await post('/api/config', {
+      base_url: $('cfg-base-url').value.trim(),
+      model: $('cfg-model').value.trim(),
+      api_key: $('cfg-api-key').value.trim()
+    });
+    await loadConfig();
+    closeSettings();
+    showToast('模型设置已保存');
+  } catch (e) {
+    msg.textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+loadConfig().catch((e) => setJobStatus('error', e.message));
 loadBooks().then((books) => {
   if (books.length) selectBook(books[0].id);
 }).catch((e) => {
