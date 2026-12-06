@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -12,7 +13,7 @@ import (
 
 type board struct {
 	Name string `json:"name"`
-	Algo string `json:"algo"`
+	Algo any    `json:"algo"`
 	Rows []row  `json:"rows"`
 }
 type row struct {
@@ -50,12 +51,12 @@ func main() {
 	case "init":
 		fmt.Println("initialized:", store.Path())
 	case "sync":
-		n, days, err := syncData(db, *source)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "sync:", err)
+		summary := syncDataSummary(db, *source)
+		if err := summary.err(); err != nil {
+			fmt.Fprintf(os.Stderr, "sync: %v (synced %d rows, skipped %d)\n", err, summary.rows, summary.skipped)
 			os.Exit(1)
 		}
-		fmt.Printf("synced %d rows across %d days -> %s\n", n, days, store.Path())
+		fmt.Printf("synced %d rows across %d days (skipped %d) -> %s\n", summary.rows, len(summary.days), summary.skipped, store.Path())
 	case "topic":
 		if err := showTopic(db, *top); err != nil {
 			fmt.Fprintln(os.Stderr, "topic:", err)
@@ -94,29 +95,90 @@ func defaultSource() string {
 	return filepath.Join(home, "projects", "fanqie-rank-scout", "docs", "data", "api")
 }
 
+type syncSummary struct {
+	rows       int
+	days       map[string]struct{}
+	skipped    int
+	errorCount int
+	firstErr   error
+}
+
+func (s *syncSummary) addError(err error) {
+	s.errorCount++
+	if s.firstErr == nil {
+		s.firstErr = err
+	}
+}
+
+func (s syncSummary) err() error {
+	if s.firstErr == nil {
+		return nil
+	}
+	return fmt.Errorf("encountered %d sync error(s): %w", s.errorCount, s.firstErr)
+}
+
 func syncData(db *store.DB, src string) (int, int, error) {
-	files, _ := filepath.Glob(filepath.Join(src, "history", "*.json"))
+	summary := syncDataSummary(db, src)
+	return summary.rows, len(summary.days), summary.err()
+}
+
+func syncDataSummary(db *store.DB, src string) syncSummary {
+	summary := syncSummary{days: make(map[string]struct{})}
+	files, err := filepath.Glob(filepath.Join(src, "history", "*.json"))
+	if err != nil {
+		summary.addError(fmt.Errorf("find snapshot files in %q: %w", src, err))
+		return summary
+	}
 	if latest := filepath.Join(src, "latest.json"); fileExists(latest) {
 		files = append(files, latest)
 	}
-	total := 0
-	days := map[string]bool{}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
+			summary.addError(fmt.Errorf("read %s: %w", f, err))
+			continue
+		}
+		if len(bytes.TrimSpace(b)) == 0 {
+			summary.skipped++
+			continue
+		}
+		var object map[string]json.RawMessage
+		if err := json.Unmarshal(b, &object); err != nil {
+			var value any
+			if json.Unmarshal(b, &value) == nil {
+				summary.skipped++
+				continue
+			}
+			summary.addError(fmt.Errorf("parse %s: %w", f, err))
+			continue
+		}
+		if len(object) == 0 {
+			summary.skipped++
 			continue
 		}
 		var sf snapshotFile
-		if json.Unmarshal(b, &sf) != nil || len(sf.GeneratedAt) < 10 {
+		if err := json.Unmarshal(b, &sf); err != nil {
+			summary.addError(fmt.Errorf("parse %s: %w", f, err))
 			continue
 		}
+		if len(sf.GeneratedAt) < 10 {
+			summary.skipped++
+			continue
+		}
+		if len(sf.Boards) == 0 {
+			books := bytes.TrimSpace(sf.Books)
+			if len(books) == 0 || bytes.Equal(books, []byte("null")) {
+				summary.skipped++
+				continue
+			}
+		}
 		day := sf.GeneratedAt[:10]
-		days[day] = true
+		summary.days[day] = struct{}{}
 		if len(sf.Boards) > 0 {
 			for _, bd := range sf.Boards {
 				name := bd.Name
-				if name == "" {
-					name = bd.Algo
+				if name == "" && bd.Algo != nil {
+					name = fmt.Sprint(bd.Algo)
 				}
 				for _, r := range bd.Rows {
 					if r.ID == "" {
@@ -125,15 +187,18 @@ func syncData(db *store.DB, src string) (int, int, error) {
 					_, err := db.Exec(`INSERT OR REPLACE INTO snapshots
 						(day, board, book_ext_id, title, read_uv, shelf, rank) VALUES (?,?,?,?,?,?,?)`,
 						day, name, r.ID, r.Title, r.Read, r.Shelf, r.Rank)
-					if err == nil {
-						total++
+					if err != nil {
+						summary.addError(fmt.Errorf("insert snapshot from %s (book %q): %w", f, r.ID, err))
+						continue
 					}
+					summary.rows++
 				}
 			}
 			continue
 		}
 		var books map[string][]any
-		if json.Unmarshal(sf.Books, &books) != nil {
+		if err := json.Unmarshal(sf.Books, &books); err != nil {
+			summary.addError(fmt.Errorf("parse books in %s: %w", f, err))
 			continue
 		}
 		for id, v := range books {
@@ -156,12 +221,14 @@ func syncData(db *store.DB, src string) (int, int, error) {
 			_, err := db.Exec(`INSERT OR REPLACE INTO snapshots
 				(day, board, book_ext_id, title, read_uv, shelf, rank) VALUES (?,?,?,?,?,?,?)`,
 				day, "all", id, title, read, shelf, rank)
-			if err == nil {
-				total++
+			if err != nil {
+				summary.addError(fmt.Errorf("insert snapshot from %s (book %q): %w", f, id, err))
+				continue
 			}
+			summary.rows++
 		}
 	}
-	return total, len(days), nil
+	return summary
 }
 
 func toInt(v any) int64 {
@@ -182,8 +249,26 @@ func showTopic(db *store.DB, top int) error {
 	if err := db.QueryRow("SELECT COALESCE(MAX(day),'') FROM snapshots").Scan(&day); err != nil || day == "" {
 		return fmt.Errorf("no snapshot data yet: run `inkflow sync`")
 	}
-	rows, err := db.Query(`SELECT MAX(title), MAX(read_uv), MAX(shelf), MIN(rank), MAX(board)
-		FROM snapshots WHERE day=? GROUP BY book_ext_id ORDER BY MAX(read_uv) DESC LIMIT ?`, day, top)
+	rows, err := db.Query(`SELECT title, read_uv, shelf, rank, board
+		FROM (
+			SELECT COALESCE(title, '') AS title,
+				   COALESCE(read_uv, 0) AS read_uv,
+				   COALESCE(shelf, 0) AS shelf,
+				   COALESCE(rank, 0) AS rank,
+				   board,
+				   ROW_NUMBER() OVER (
+					   PARTITION BY book_ext_id
+					   ORDER BY read_uv DESC,
+								CASE WHEN rank IS NULL THEN 1 ELSE 0 END,
+								rank ASC,
+								board ASC
+				   ) AS row_num
+			FROM snapshots
+			WHERE day=?
+		)
+		WHERE row_num=1
+		ORDER BY read_uv DESC, rank ASC, board ASC
+		LIMIT ?`, day, top)
 	if err != nil {
 		return err
 	}
@@ -193,14 +278,16 @@ func showTopic(db *store.DB, top int) error {
 		var title, bd string
 		var read, shelf int64
 		var rank int
-		rows.Scan(&title, &read, &shelf, &rank, &bd)
+		if err := rows.Scan(&title, &read, &shelf, &rank, &bd); err != nil {
+			return err
+		}
 		rate := 0.0
 		if read > 0 {
 			rate = float64(shelf) / float64(read) * 100
 		}
 		fmt.Printf("  %-8s %-24s 在读 %9d 加架 %4.1f%%\n", trim(bd, 8), trim(title, 24), read, rate)
 	}
-	return nil
+	return rows.Err()
 }
 
 func trim(s string, n int) string {
