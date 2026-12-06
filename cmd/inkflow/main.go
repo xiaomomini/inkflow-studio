@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/xiaomomini/inkflow-studio/internal/config"
+	"github.com/xiaomomini/inkflow-studio/internal/setting"
 	"github.com/xiaomomini/inkflow-studio/internal/store"
 )
 
@@ -38,6 +41,8 @@ func main() {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	source := fs.String("source", defaultSource(), "path to fanqie api data dir")
 	top := fs.Int("top", 10, "how many rows")
+	title := fs.String("title", "", "book title")
+	genre := fs.String("genre", "", "book genre")
 	_ = fs.Parse(os.Args[2:])
 
 	db, err := store.Open()
@@ -62,6 +67,22 @@ func main() {
 			fmt.Fprintln(os.Stderr, "topic:", err)
 			os.Exit(1)
 		}
+	case "setting":
+		if *title == "" || *genre == "" {
+			fmt.Fprintln(os.Stderr, "setting: --title and --genre are required")
+			os.Exit(1)
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "config:", err)
+			os.Exit(1)
+		}
+		content, _, err := setting.Run(context.Background(), db, cfg, *title, *genre, nil)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "setting:", err)
+			os.Exit(1)
+		}
+		fmt.Println(content)
 	case "status":
 		rows, err := db.Query("SELECT id, title, current_step, status FROM books ORDER BY id DESC LIMIT 20")
 		if err != nil {
@@ -87,7 +108,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: inkflow <init|sync|topic|status> [--source DIR] [--top N]")
+	fmt.Println("usage: inkflow <init|sync|topic|setting|status> [--source DIR] [--top N] [--title NAME --genre GENRE]")
 }
 
 func defaultSource() string {

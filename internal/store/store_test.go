@@ -1,9 +1,54 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 )
+
+func TestMigrateAddsSettingColumnIdempotently(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "old.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`CREATE TABLE books (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		title TEXT NOT NULL,
+		genre TEXT,
+		status TEXT NOT NULL DEFAULT 'draft',
+		current_step TEXT NOT NULL DEFAULT 'topic',
+		created_at TEXT NOT NULL DEFAULT (datetime('now'))
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO books (title) VALUES (?)`, "old book"); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 2; i++ {
+		if err := migrate(db); err != nil {
+			t.Fatalf("migrate run %d: %v", i+1, err)
+		}
+	}
+
+	ok, err := hasColumn(db, "books", "setting")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatal("setting column was not added")
+	}
+
+	var title string
+	if err := db.QueryRow(`SELECT title FROM books`).Scan(&title); err != nil {
+		t.Fatal(err)
+	}
+	if title != "old book" {
+		t.Fatalf("title = %q", title)
+	}
+}
 
 func TestOpenEnablesCascadeDelete(t *testing.T) {
 	t.Setenv("INKFLOW_DB", filepath.Join(t.TempDir(), "inkflow.db"))
