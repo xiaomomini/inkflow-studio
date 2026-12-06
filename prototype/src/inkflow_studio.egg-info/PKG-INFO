@@ -1,5 +1,0 @@
-Metadata-Version: 2.4
-Name: inkflow-studio
-Version: 0.1.0
-Summary: Local, out-of-the-box production line for Chinese web novels: topic -> setting -> outline -> chapters -> publish.
-Requires-Python: >=3.10
