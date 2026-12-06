@@ -23,8 +23,13 @@ func Default() Config {
 	}
 }
 
-// Path returns the config file location.
+// Path returns the config file location. INKFLOW_CONFIG overrides the default,
+// which keeps tests and portable installs away from the real user profile
+// (Windows does not honour HOME, so a HOME-only override is not enough).
 func Path() string {
+	if p := os.Getenv("INKFLOW_CONFIG"); p != "" {
+		return p
+	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".inkflow", "config.json")
 }

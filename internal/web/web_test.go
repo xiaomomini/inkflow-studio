@@ -17,7 +17,7 @@ import (
 
 func testHandler(t *testing.T, cfg config.Config) *Handler {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("INKFLOW_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	t.Setenv("INKFLOW_DB", filepath.Join(t.TempDir(), "inkflow.db"))
 	for _, key := range []string{"INKFLOW_BASE_URL", "INKFLOW_API_KEY", "INKFLOW_MODEL"} {
 		old, ok := os.LookupEnv(key)

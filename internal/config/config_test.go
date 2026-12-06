@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -32,7 +33,7 @@ func TestDefaultConfig(t *testing.T) {
 }
 
 func TestSaveLoadRoundTripAndPermissions(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("INKFLOW_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	clearInkflowEnvForConfigTest(t)
 
 	want := Config{BaseURL: "https://example.test/v1", APIKey: "sk-secret-123", Model: "test-model"}
@@ -48,6 +49,10 @@ func TestSaveLoadRoundTripAndPermissions(t *testing.T) {
 		t.Fatalf("loaded = %+v, want %+v", got, want)
 	}
 
+	if runtime.GOOS == "windows" {
+		// Windows has no POSIX mode bits; access is controlled by ACLs.
+		return
+	}
 	st, err := os.Stat(Path())
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +70,7 @@ func TestSaveLoadRoundTripAndPermissions(t *testing.T) {
 }
 
 func TestLoadMissingFileUsesDefaults(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("INKFLOW_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	clearInkflowEnvForConfigTest(t)
 
 	got, err := Load()
