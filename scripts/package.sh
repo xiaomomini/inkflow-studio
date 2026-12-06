@@ -19,7 +19,14 @@ build() {
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
     go build -trimpath -ldflags "-s -w" -o "$dir/inkflow$ext" ./cmd/inkflow
   cp packaging/README.txt "$dir/README.txt"
-  ( cd "$OUT" && zip -qr "inkflow-studio-$VER-$os-$arch.zip" "inkflow-studio-$VER-$os-$arch" )
+  python3 - "$OUT" "inkflow-studio-$VER-$os-$arch" <<'PY'
+import os, sys, zipfile
+out, name = sys.argv[1], sys.argv[2]
+base = os.path.join(out, name)
+with zipfile.ZipFile(os.path.join(out, name + ".zip"), "w", zipfile.ZIP_DEFLATED) as z:
+    for f in sorted(os.listdir(base)):
+        z.write(os.path.join(base, f), os.path.join(name, f))
+PY
   rm -rf "$dir"
 }
 
