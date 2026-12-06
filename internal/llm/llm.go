@@ -13,7 +13,9 @@ import (
 	"github.com/xiaomomini/inkflow-studio/internal/config"
 )
 
-const timeout = 180 * time.Second
+// Default timeout must cover a full chapter generation (2000+ Chinese chars);
+// 180s cut off real runs that the gateway itself allows up to 600s.
+const timeout = 600 * time.Second
 
 type chatRequest struct {
 	Model       string        `json:"model"`

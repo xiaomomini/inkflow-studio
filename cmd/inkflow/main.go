@@ -4,16 +4,25 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
+	"syscall"
+	"time"
 
 	"github.com/xiaomomini/inkflow-studio/internal/config"
 	"github.com/xiaomomini/inkflow-studio/internal/outline"
 	"github.com/xiaomomini/inkflow-studio/internal/setting"
 	"github.com/xiaomomini/inkflow-studio/internal/store"
+	"github.com/xiaomomini/inkflow-studio/internal/web"
+	"github.com/xiaomomini/inkflow-studio/internal/write"
 )
 
 type board struct {
@@ -47,6 +56,9 @@ func main() {
 	genre := fs.String("genre", "", "book genre")
 	volumes := fs.Int("volumes", 3, "number of volumes")
 	chapters := fs.Int("chapters", 10, "chapters per volume")
+	force := fs.Bool("force", false, "overwrite chapters that already have content")
+	port := fs.Int("port", 8420, "local web server port")
+	noOpen := fs.Bool("no-open", false, "do not open browser automatically")
 	_ = fs.Parse(os.Args[2:])
 
 	db, err := store.Open()
@@ -103,6 +115,22 @@ func main() {
 			os.Exit(1)
 		}
 		printOutline(entries)
+	case "write":
+		if *title == "" {
+			fmt.Fprintln(os.Stderr, "write: --title is required")
+			os.Exit(1)
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "config:", err)
+			os.Exit(1)
+		}
+		results, err := write.Run(context.Background(), db, cfg, *title, *chapters, *force, nil)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "write:", err)
+			os.Exit(1)
+		}
+		printWriteResults(results)
 	case "status":
 		rows, err := db.Query("SELECT id, title, current_step, status FROM books ORDER BY id DESC LIMIT 20")
 		if err != nil {
@@ -121,6 +149,20 @@ func main() {
 		if empty {
 			fmt.Println("no books yet")
 		}
+	case "serve":
+		if *port < 1 || *port > 65535 {
+			fmt.Fprintln(os.Stderr, "serve: --port must be between 1 and 65535")
+			os.Exit(1)
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "config:", err)
+			os.Exit(1)
+		}
+		if err := serve(db, cfg, *port, *noOpen); err != nil {
+			fmt.Fprintln(os.Stderr, "serve:", err)
+			os.Exit(1)
+		}
 	default:
 		usage()
 		os.Exit(1)
@@ -128,7 +170,67 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: inkflow <init|sync|topic|setting|outline|status> [--source DIR] [--top N] [--title NAME --genre GENRE] [--volumes N --chapters N]")
+	fmt.Println("usage: inkflow <init|sync|topic|setting|outline|write|status|serve> [--source DIR] [--top N] [--title NAME --genre GENRE] [--volumes N --chapters N] [--force] [--port 8420] [--no-open]")
+}
+
+func serve(db *store.DB, cfg config.Config, port int, noOpen bool) error {
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	url := "http://" + addr
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           web.NewHandler(db, cfg),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	fmt.Println(url)
+	if !noOpen {
+		openBrowser(url)
+	}
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+
+	select {
+	case err := <-done:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-sig:
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			return err
+		}
+		err := <-done
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+func openBrowser(url string) {
+	cmd := exec.Command("xdg-open", url)
+	if err := cmd.Start(); err == nil {
+		go cmd.Wait()
+	}
+}
+
+func printWriteResults(results []write.Result) {
+	total := 0
+	for _, r := range results {
+		fmt.Printf("%d %s %d\n", r.Seq, r.Title, r.WordCount)
+		total += r.WordCount
+	}
+	fmt.Printf("总字数：%d\n", total)
 }
 
 func printOutline(entries []outline.Entry) {

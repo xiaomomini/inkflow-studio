@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InkFlow Studio</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">InkFlow <span>Studio</span></div>
+    <form id="new-book-form" class="new-book">
+      <input id="new-title" type="text" placeholder="书名" required autocomplete="off" maxlength="80">
+      <input id="new-genre" type="text" placeholder="题材，如 都市 / 玄幻" autocomplete="off" maxlength="40">
+      <button type="submit">新建书</button>
+      <p id="new-msg" class="msg"></p>
+    </form>
+    <div class="list-title">书目 <span id="book-count"></span></div>
+    <ul id="book-list" class="book-list"></ul>
+  </aside>
+  <main class="main">
+    <div id="empty" class="empty">选择左侧书目，或新建一本书开始。</div>
+    <div id="detail" class="detail hidden">
+      <header class="detail-head">
+        <h1 id="book-title"></h1>
+        <div id="book-meta" class="book-meta"></div>
+      </header>
+      <ol id="steps" class="steps"></ol>
+      <div id="job-status" class="job-status"></div>
+      <section class="panel">
+        <h2>生产操作</h2>
+        <div class="actions">
+          <div class="action">
+            <div class="action-title">第一步 · 设定</div>
+            <p>按书名与题材生成世界观、主角、金手指与开篇冲突。</p>
+            <button id="btn-setting" type="button">生成设定</button>
+          </div>
+          <div class="action">
+            <div class="action-title">第二步 · 大纲</div>
+            <p>需要已有设定。逐卷生成章节要点。</p>
+            <div class="fields">
+              <label>卷数 <input id="volumes" type="number" min="1" max="50" value="3"></label>
+              <label>每卷章数 <input id="chapters-per-volume" type="number" min="1" max="200" value="10"></label>
+            </div>
+            <button id="btn-outline" type="button">生成大纲</button>
+          </div>
+          <div class="action">
+            <div class="action-title">第三步 · 写章</div>
+            <p>需要已有大纲。按章号顺序生成正文。</p>
+            <div class="fields">
+              <label>章数 <input id="write-chapters" type="number" min="1" max="200" value="3"></label>
+            </div>
+            <button id="btn-write" type="button">写章</button>
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>设定</h2>
+        <pre id="setting" class="content-box">暂无设定</pre>
+      </section>
+      <section class="panel">
+        <h2>大纲 <span id="outline-count" class="count"></span></h2>
+        <ul id="outlines" class="outlines"></ul>
+      </section>
+      <section class="panel">
+        <h2>章节 <span id="chapter-count" class="count"></span></h2>
+        <ul id="chapters" class="chapters"></ul>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

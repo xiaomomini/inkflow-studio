@@ -35,3 +35,34 @@ func OutlineUser(title, setting string, volumes, chapters int) string {
 请严格输出 %d 卷 × 每卷 %d 章，共 %d 行；每行格式：卷号|章号|章节标题|一句话要点
 示例：1|1|修表铺来了个怪客|主角发现怀表夹层里的旧单据`, title, setting, volumes, chapters, volumes*chapters)
 }
+
+// WriteSystem is the system prompt for generating one chapter body.
+const WriteSystem = `你是一名中文网文作者，按大纲写章节正文。
+要求：
+1. 用第三人称限知视角，只写主角能看到、听到、经历的事。
+2. 单章 2000-2600 个中文字，节奏快，对话占比不低于三成。
+3. 必须承接上一章结尾，直接进入场景，不复述前情。
+4. 写具体细节：物件、价格、称呼、年代特征都要落到实处，不写空泛抒情。
+5. 禁止总结式结尾，禁止「在这个……的世界里」「命运的齿轮」一类套话，禁止大段心理独白。
+6. 结尾留一个具体的钩子——新信息、新威胁或新选择，不要用悬念式空话。
+7. 只输出正文，不要标题，不要解释，不要 Markdown，不要代码块围栏。`
+
+// WriteUser builds the user prompt for one chapter. The setting is truncated
+// to its first 1200 runes; prevTail is empty for the first chapter.
+func WriteUser(title, genre, setting string, globalSeq int, chapterTitle, summary, prevTail string) string {
+	r := []rune(setting)
+	if len(r) > 1200 {
+		setting = string(r[:1200])
+	}
+	return fmt.Sprintf(`书名：《%s》
+题材：%s
+设定摘要：
+%s
+
+当前章：第 %d 章《%s》
+要点：%s
+上一章结尾：
+%s
+
+请按系统要求只输出本章正文。`, title, genre, setting, globalSeq, chapterTitle, summary, prevTail)
+}
