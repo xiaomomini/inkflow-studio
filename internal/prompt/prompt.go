@@ -17,3 +17,21 @@ func SettingUser(title, genre string) string {
 
 请按系统要求输出【世界观】【主角】【金手指】【开篇冲突】四段设定，合计 600-1200 字。`, title, genre)
 }
+
+// OutlineSystem is the system prompt for generating a chapter-by-chapter outline.
+const OutlineSystem = `你是一名中文网络小说大纲策划。请根据用户给出的书名、设定、卷数与每卷章数，生成逐章大纲。
+要求：
+1. 只输出行，不解释，不要任何前后缀或总结。
+2. 每行格式严格为：卷号|章号|章节标题|一句话要点
+3. 严格输出 卷数×每卷章数 行，卷号与章号均为正整数，章号在每卷内从 1 连续递增。
+4. 不要 Markdown、不要编号列表、不要空行、不要代码块围栏。`
+
+// OutlineUser builds the user prompt from the book title, setting and outline size.
+func OutlineUser(title, setting string, volumes, chapters int) string {
+	return fmt.Sprintf(`书名：《%s》
+设定：
+%s
+
+请严格输出 %d 卷 × 每卷 %d 章，共 %d 行；每行格式：卷号|章号|章节标题|一句话要点
+示例：1|1|修表铺来了个怪客|主角发现怀表夹层里的旧单据`, title, setting, volumes, chapters, volumes*chapters)
+}

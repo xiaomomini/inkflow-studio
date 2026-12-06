@@ -30,6 +30,15 @@ CREATE TABLE IF NOT EXISTS chapters (
   word_count INTEGER NOT NULL DEFAULT 0,
   published_at TEXT
 );
+CREATE TABLE IF NOT EXISTS outlines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  volume INTEGER NOT NULL,
+  seq INTEGER NOT NULL,
+  title TEXT,
+  summary TEXT NOT NULL,
+  UNIQUE(book_id, volume, seq)
+);
 CREATE TABLE IF NOT EXISTS snapshots (
   day TEXT NOT NULL,
   board TEXT NOT NULL,

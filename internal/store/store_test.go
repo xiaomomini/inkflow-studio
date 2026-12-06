@@ -50,6 +50,50 @@ func TestMigrateAddsSettingColumnIdempotently(t *testing.T) {
 	}
 }
 
+func TestOpenMigratesOldDBWithOutlinesTable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`CREATE TABLE books (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		title TEXT NOT NULL,
+		genre TEXT,
+		status TEXT NOT NULL DEFAULT 'draft',
+		current_step TEXT NOT NULL DEFAULT 'topic',
+		setting TEXT,
+		created_at TEXT NOT NULL DEFAULT (datetime('now'))
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("INKFLOW_DB", path)
+	db, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var tables int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'outlines'`).Scan(&tables); err != nil {
+		t.Fatal(err)
+	}
+	if tables != 1 {
+		t.Fatalf("outlines tables = %d, want 1", tables)
+	}
+	var indexes int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'sqlite_autoindex_outlines_1'`).Scan(&indexes); err != nil {
+		t.Fatal(err)
+	}
+	if indexes != 1 {
+		t.Fatalf("outlines unique index = %d, want 1", indexes)
+	}
+}
+
 func TestOpenEnablesCascadeDelete(t *testing.T) {
 	t.Setenv("INKFLOW_DB", filepath.Join(t.TempDir(), "inkflow.db"))
 

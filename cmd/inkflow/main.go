@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/xiaomomini/inkflow-studio/internal/config"
+	"github.com/xiaomomini/inkflow-studio/internal/outline"
 	"github.com/xiaomomini/inkflow-studio/internal/setting"
 	"github.com/xiaomomini/inkflow-studio/internal/store"
 )
@@ -43,6 +45,8 @@ func main() {
 	top := fs.Int("top", 10, "how many rows")
 	title := fs.String("title", "", "book title")
 	genre := fs.String("genre", "", "book genre")
+	volumes := fs.Int("volumes", 3, "number of volumes")
+	chapters := fs.Int("chapters", 10, "chapters per volume")
 	_ = fs.Parse(os.Args[2:])
 
 	db, err := store.Open()
@@ -83,6 +87,22 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println(content)
+	case "outline":
+		if *title == "" {
+			fmt.Fprintln(os.Stderr, "outline: --title is required")
+			os.Exit(1)
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "config:", err)
+			os.Exit(1)
+		}
+		entries, err := outline.Run(context.Background(), db, cfg, *title, *volumes, *chapters, nil)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "outline:", err)
+			os.Exit(1)
+		}
+		printOutline(entries)
 	case "status":
 		rows, err := db.Query("SELECT id, title, current_step, status FROM books ORDER BY id DESC LIMIT 20")
 		if err != nil {
@@ -108,7 +128,43 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("usage: inkflow <init|sync|topic|setting|status> [--source DIR] [--top N] [--title NAME --genre GENRE]")
+	fmt.Println("usage: inkflow <init|sync|topic|setting|outline|status> [--source DIR] [--top N] [--title NAME --genre GENRE] [--volumes N --chapters N]")
+}
+
+func printOutline(entries []outline.Entry) {
+	sorted := append([]outline.Entry(nil), entries...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].Volume != sorted[j].Volume {
+			return sorted[i].Volume < sorted[j].Volume
+		}
+		return sorted[i].Seq < sorted[j].Seq
+	})
+
+	counts := make(map[int]int)
+	for _, e := range sorted {
+		counts[e.Volume]++
+	}
+	volumes := make([]int, 0, len(counts))
+	for v := range counts {
+		volumes = append(volumes, v)
+	}
+	sort.Ints(volumes)
+
+	fmt.Printf("outline: %d 卷 / %d 章\n", len(volumes), len(sorted))
+	for _, v := range volumes {
+		fmt.Printf("卷 %d：%d 章\n", v, counts[v])
+		shown := 0
+		for _, e := range sorted {
+			if e.Volume != v {
+				continue
+			}
+			fmt.Printf("  %d. %s — %s\n", e.Seq, e.Title, e.Summary)
+			shown++
+			if shown == 3 {
+				break
+			}
+		}
+	}
 }
 
 func defaultSource() string {
