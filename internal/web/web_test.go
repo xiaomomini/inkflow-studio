@@ -17,7 +17,9 @@ import (
 
 func testHandler(t *testing.T, cfg config.Config) *Handler {
 	t.Helper()
-	t.Setenv("INKFLOW_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("INKFLOW_DB", filepath.Join(t.TempDir(), "inkflow.db"))
 	for _, key := range []string{"INKFLOW_BASE_URL", "INKFLOW_API_KEY", "INKFLOW_MODEL"} {
 		old, ok := os.LookupEnv(key)
@@ -190,7 +192,7 @@ func TestSettingJobWithFakeLLM(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, content)
 	}))
-	defer fake.Close()
+	t.Cleanup(fake.Close)
 
 	cfg := config.Config{BaseURL: fake.URL, Model: "fake-model"}
 	h := testHandler(t, cfg)
@@ -198,6 +200,7 @@ func TestSettingJobWithFakeLLM(t *testing.T) {
 
 	jobID := submitJob(t, h, fmt.Sprintf("/api/books/%d/setting", id), "{}")
 	j := waitJob(t, h, jobID)
+	fake.Close()
 	if j.State != "done" || j.Message != "" {
 		t.Fatalf("job = %+v", j)
 	}
@@ -275,7 +278,7 @@ func TestJobsRunSeriallyThroughFullPipeline(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, answer)
 	}))
-	defer fake.Close()
+	t.Cleanup(fake.Close)
 
 	h := testHandler(t, config.Config{BaseURL: fake.URL, Model: "fake-model"})
 	id := createBook(t, h, "连载书", "悬疑")
@@ -290,6 +293,7 @@ func TestJobsRunSeriallyThroughFullPipeline(t *testing.T) {
 			t.Fatalf("job %s = %+v", jobID, j)
 		}
 	}
+	fake.Close()
 
 	d := getDetail(t, h, id)
 	if d.Book.CurrentStep != "writing" {
@@ -325,11 +329,12 @@ func TestJobErrorIsReported(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 		fmt.Fprint(w, "upstream exploded")
 	}))
-	defer fake.Close()
+	t.Cleanup(fake.Close)
 
 	h := testHandler(t, config.Config{BaseURL: fake.URL, Model: "fake-model"})
 	id := createBook(t, h, "失败书", "都市")
 	j := waitJob(t, h, submitJob(t, h, fmt.Sprintf("/api/books/%d/setting", id), "{}"))
+	fake.Close()
 	if j.State != "error" || !strings.Contains(j.Message, "500") {
 		t.Fatalf("job = %+v", j)
 	}

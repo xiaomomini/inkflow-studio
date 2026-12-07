@@ -32,8 +32,15 @@ func TestDefaultConfig(t *testing.T) {
 	}
 }
 
+func isolateConfigHome(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+}
+
 func TestSaveLoadRoundTripAndPermissions(t *testing.T) {
-	t.Setenv("INKFLOW_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	isolateConfigHome(t)
 	clearInkflowEnvForConfigTest(t)
 
 	want := Config{BaseURL: "https://example.test/v1", APIKey: "sk-secret-123", Model: "test-model"}
@@ -49,28 +56,27 @@ func TestSaveLoadRoundTripAndPermissions(t *testing.T) {
 		t.Fatalf("loaded = %+v, want %+v", got, want)
 	}
 
-	if runtime.GOOS == "windows" {
-		// Windows has no POSIX mode bits; access is controlled by ACLs.
-		return
-	}
-	st, err := os.Stat(Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := st.Mode().Perm(); perm != 0600 {
-		t.Fatalf("config mode = %o, want 600", perm)
-	}
-	dirSt, err := os.Stat(filepath.Dir(Path()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := dirSt.Mode().Perm(); perm != 0700 {
-		t.Fatalf("dir mode = %o, want 700", perm)
+	// Windows reports 0666 and controls access via ACLs, not POSIX mode bits.
+	if runtime.GOOS != "windows" {
+		st, err := os.Stat(Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := st.Mode().Perm(); perm != 0600 {
+			t.Fatalf("config mode = %o, want 600", perm)
+		}
+		dirSt, err := os.Stat(filepath.Dir(Path()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := dirSt.Mode().Perm(); perm != 0700 {
+			t.Fatalf("dir mode = %o, want 700", perm)
+		}
 	}
 }
 
 func TestLoadMissingFileUsesDefaults(t *testing.T) {
-	t.Setenv("INKFLOW_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	isolateConfigHome(t)
 	clearInkflowEnvForConfigTest(t)
 
 	got, err := Load()

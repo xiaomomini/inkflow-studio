@@ -330,7 +330,7 @@ func TestJobUsesConfigSavedAfterHandlerStart(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, content)
 	}))
-	defer fake.Close()
+	t.Cleanup(fake.Close)
 
 	id := createBook(t, h, "热更新书", "都市")
 	if err := config.Save(config.Config{BaseURL: fake.URL, Model: "fake-model"}); err != nil {
@@ -338,6 +338,7 @@ func TestJobUsesConfigSavedAfterHandlerStart(t *testing.T) {
 	}
 
 	j := waitJob(t, h, submitJob(t, h, fmt.Sprintf("/api/books/%d/setting", id), "{}"))
+	fake.Close()
 	if j.State != "done" {
 		t.Fatalf("job = %+v", j)
 	}
