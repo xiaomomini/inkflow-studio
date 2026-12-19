@@ -10,6 +10,8 @@
 
 [Releases](https://github.com/xiaomomini/inkflow-studio/releases) 提供 Windows / macOS(arm64) / Linux 版本。
 
+**不知写什么？** 每日番茄榜单快照（10 榜 × TOP50，含在读/加架/趋势）在 http://47.254.78.206/rank/ ，选题前先看一眼。
+
 ## 它做什么
 
 选题 → 设定 → 大纲 → 写章 → 发布。本地 Web 界面，数据存 SQLite，模型 Key 只存在本机（BYOK）。
